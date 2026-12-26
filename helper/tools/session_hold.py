@@ -38,6 +38,7 @@ def main() -> int:
     p.add_argument("--cert-sha256", required=True)
     p.add_argument("--package", default="com.android.settings")
     p.add_argument("--frame-out", default="/tmp/sia-evidence/frame.h264")
+    p.add_argument("--ready-file", default="")
     p.add_argument("--hold-seconds", type=float, default=90)
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=800)
@@ -77,6 +78,7 @@ def main() -> int:
     display_id = None
     moved = False
     frames = 0
+    keyframes = 0
     config = b""
     stream = bytearray()
     deadline = time.time() + args.hold_seconds
@@ -107,10 +109,18 @@ def main() -> int:
                 deadline = time.time() + args.hold_seconds
             nal = payload[8:] if len(payload) > 8 else b""
             stream.extend(nal)
-            if not saved and nal:
-                open(args.frame_out, "wb").write((config or b"") + nal)
+            if nal:
+                open(args.frame_out + ".annexb", "wb").write((config or b"") + bytes(stream))
+            if nal and (not saved or (flags & 1)):
+                blob = (config or b"") + nal
+                open(args.frame_out, "wb").write(blob)
                 saved = True
-                print("saved", args.frame_out, "bytes", len(nal), "flags", flags, flush=True)
+                if flags & 1:
+                    keyframes += 1
+                    open(f"{args.frame_out}.kf{keyframes}", "wb").write(blob)
+                print("saved", args.frame_out, "bytes", len(nal), "flags", flags, "frames", frames, "keyframes", keyframes, flush=True)
+                if args.ready_file and frames >= 8:
+                    open(args.ready_file, "w").write(f"frames={frames} keyframes={keyframes}\n")
         elif typ == TYPE_DISPLAY_EVENT:
             reason = payload[0]
             msg_len = read_u16(payload, 8)
