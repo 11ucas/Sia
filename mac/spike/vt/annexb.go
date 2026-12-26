@@ -1,7 +1,6 @@
 package vt
 
 import (
-	"bytes"
 	"fmt"
 )
 
@@ -128,7 +127,7 @@ func splitNAL(data []byte) [][]byte {
 		if next >= 0 {
 			end = next
 		}
-		nal := bytes.TrimRight(data[nalStart:end], "\x00")
+		nal := data[nalStart:end]
 		if len(nal) > 0 {
 			nals = append(nals, nal)
 		}

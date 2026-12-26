@@ -175,13 +175,13 @@ func (e *vtEngine) Size() (int, int) {
 }
 
 func (e *vtEngine) Duration() time.Duration {
-	return time.Duration(len(e.stream.Units)) * time.Second / 60
+	return time.Duration(len(e.stream.Units)) * time.Second / 30
 }
 
 func (e *vtEngine) Position() time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return time.Duration(e.index) * time.Second / 60
+	return time.Duration(e.index) * time.Second / 30
 }
 
 func (e *vtEngine) Play() {
@@ -202,7 +202,7 @@ func (e *vtEngine) Pause() {
 
 func (e *vtEngine) Seek(d time.Duration) {
 	e.mu.Lock()
-	i := int(d * 60 / time.Second)
+	i := int(d * 30 / time.Second)
 	if i < 0 {
 		i = 0
 	}

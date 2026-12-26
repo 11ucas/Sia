@@ -29,6 +29,10 @@ var (
 	cvPixelBufferGetHeight      func(uintptr) uint
 	cvPixelBufferGetIOSurface   func(uintptr) uintptr
 	cvPixelBufferGetPixelFormat func(uintptr) uint32
+	cvPixelBufferLock           func(uintptr, uint64) int32
+	cvPixelBufferUnlock         func(uintptr, uint64) int32
+	cvPixelBufferPlaneBase      func(uintptr, uint) unsafe.Pointer
+	cvPixelBufferPlaneStride    func(uintptr, uint) uint
 
 	cmVideoFormatH264         func(allocator uintptr, count uint, ptrs **byte, sizes *uint, nalHeaderLen int32, out *uintptr) int32
 	cmVideoFormatHEVC         func(allocator uintptr, count uint, ptrs **byte, sizes *uint, nalHeaderLen int32, extensions uintptr, out *uintptr) int32
@@ -120,6 +124,10 @@ func load() error {
 		purego.RegisterLibFunc(&cvPixelBufferGetHeight, cv, "CVPixelBufferGetHeight")
 		purego.RegisterLibFunc(&cvPixelBufferGetIOSurface, cv, "CVPixelBufferGetIOSurface")
 		purego.RegisterLibFunc(&cvPixelBufferGetPixelFormat, cv, "CVPixelBufferGetPixelFormatType")
+		purego.RegisterLibFunc(&cvPixelBufferLock, cv, "CVPixelBufferLockBaseAddress")
+		purego.RegisterLibFunc(&cvPixelBufferUnlock, cv, "CVPixelBufferUnlockBaseAddress")
+		purego.RegisterLibFunc(&cvPixelBufferPlaneBase, cv, "CVPixelBufferGetBaseAddressOfPlane")
+		purego.RegisterLibFunc(&cvPixelBufferPlaneStride, cv, "CVPixelBufferGetBytesPerRowOfPlane")
 
 		purego.RegisterLibFunc(&cmVideoFormatH264, cm, "CMVideoFormatDescriptionCreateFromH264ParameterSets")
 		purego.RegisterLibFunc(&cmVideoFormatHEVC, cm, "CMVideoFormatDescriptionCreateFromHEVCParameterSets")

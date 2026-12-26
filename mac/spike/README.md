@@ -1,8 +1,8 @@
 # Sia Mac spike
 
-Minimal macOS 13+ MyGo window that hardware-decodes H.264 / HEVC with a
-self-written VideoToolbox decoder and shows each `CVPixelBuffer` through
-`ui.VideoEngine`.
+Minimal macOS 13+ MyGo window that hardware-decodes H.264 / HEVC SMPTE
+bars with a self-written VideoToolbox decoder and shows each
+`CVPixelBuffer` through `ui.VideoEngine`.
 
 ```sh
 cd mac/spike
