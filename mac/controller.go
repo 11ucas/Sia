@@ -653,14 +653,14 @@ func (c *controller) OpenApp(pkg string) {
 	}
 	n := len(c.sessions) + len(c.pending)
 	c.mu.Unlock()
+	if n >= protocol.MaxSessions {
+		c.set(func(s *Snapshot) { s.OpenNote = "最多同时打开 4 个应用。" })
+		return
+	}
 	if cli == nil {
 		c.set(func(s *Snapshot) {
 			s.OpenNote = "helper 尚未可用，无法建立虚拟屏会话。已准备发送 OPEN_SESSION（" + pkg + "）。"
 		})
-		return
-	}
-	if n >= protocol.MaxSessions {
-		c.set(func(s *Snapshot) { s.OpenNote = "最多同时打开 4 个应用。" })
 		return
 	}
 	c.mu.Lock()

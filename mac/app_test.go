@@ -64,7 +64,7 @@ func TestMatchedTwoPaneLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.apps.Set([]protocol.App{
-		{Package: "com.android.settings", Label: "设置", System: true},
+		{Package: "com.android.settings", Label: "设置", System: true, IconPNG: tinyPNG(t)},
 		{Package: "com.android.chrome", Label: "Chrome"},
 	})
 	tt := ui.NewTester(a.matchedView, 1120, 740)
@@ -77,11 +77,32 @@ func TestMatchedTwoPaneLayout(t *testing.T) {
 	if !tt.HasText("从左侧双击应用，在这里打开。") {
 		t.Fatalf("missing empty workspace: %q", tt.Texts())
 	}
+	a.docked.Set([]Tab{{SessionID: 1, Package: "com.android.settings", Label: "设置", Width: 800, Height: 1280}})
+	a.tabs.Set(append([]Tab(nil), a.docked.Peek()...))
+	if tt.HasText("从左侧双击应用，在这里打开。") {
+		t.Fatalf("empty workspace still showing: %q", tt.Texts())
+	}
+	if !tt.HasText("设置") {
+		t.Fatalf("missing tab: %q", tt.Texts())
+	}
 	if got := tt.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked %v", got)
 	}
 	if got := tt.StaticEffects(); len(got) != 0 {
 		t.Fatalf("static effects %v", got)
+	}
+}
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	// 1x1 cream PNG.
+	return []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+		0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
+		0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+		0x00, 0x00, 0x03, 0x00, 0x01, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
+		0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 	}
 }
 

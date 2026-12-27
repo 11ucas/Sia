@@ -513,6 +513,15 @@ func (a *app) appSidebar() {
 	})
 }
 
+func (a *app) appForPackage(pkg, label string) protocol.App {
+	for _, app := range a.apps.Get() {
+		if app.Package == pkg {
+			return app
+		}
+	}
+	return protocol.App{Package: pkg, Label: label}
+}
+
 func (a *app) appIcon(app protocol.App, size float32) {
 	ui.Show(func() bool { return len(app.IconPNG) > 0 }, func() {
 		if bmp, err := ui.DecodeBitmap(app.IconPNG); err == nil {
@@ -551,16 +560,24 @@ func (a *app) tabWorkspace() {
 			Children(func() {
 				ui.For(a.docked, func(tab Tab) uint32 { return tab.SessionID }, func(tab Tab) {
 					id := tab.SessionID
+					pkg := tab.Package
+					label := tab.Label
 					tabs.Tab().Label(tab.Label).Style(tabStyle).
 						OnDragMissed(func(ui.Point) { a.tearOff(id) }).
 						Children(func() {
-							ui.Text(tab.Label).Style(s.FontSize(12), s.NoWrap(true))
+							ui.Dynamic(func() {
+								a.appIcon(a.appForPackage(pkg, label), 14)
+							})
+							ui.Text(label).Style(s.FontSize(12), s.NoWrap(true))
 							tabs.CloseButton().Style(s.Padding(0, 2)).Children(func() {
 								ui.Text("×").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 							})
 						})
 				})
 			})
+		ui.Show(func() bool { return a.openNote.Get() != "" && len(a.docked.Get()) > 0 }, func() {
+			ui.Text(a.openNote).Style(s.Padding(4, 12), s.TextColor(s.Palette.TextMuted), s.FontSize(12))
+		})
 		ui.Show(func() bool { return len(a.docked.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 				ui.Text("从左侧双击应用，在这里打开。").Style(muted)
