@@ -6,7 +6,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"siamac/adb"
 	"siamac/discover"
 	"siamac/protocol"
 	"siamac/vt"
@@ -35,6 +34,7 @@ type app struct {
 	hasStream *ui.Signal[bool]
 	paired    *ui.Signal[bool]
 	videoNote *ui.Signal[string]
+	showManual *ui.Signal[bool]
 
 	engine *liveEngine
 	player *ui.VideoPlayer
@@ -47,29 +47,30 @@ func newApp() (*app, error) {
 	player := ui.NewEngineVideoPlayer(eng)
 	player.SetMuted(true)
 	a := &app{
-		ctl:       ctl,
-		phase:     ui.NewSignal("等待扫码"),
-		detail:    ui.NewSignal(""),
-		macName:   ui.NewSignal(""),
-		sessionID: ui.NewSignal(""),
-		payload:   ui.NewSignal(""),
-		qr:        ui.NewSignal[ui.ImageSource](nil),
-		adbMiss:   ui.NewSignal(false),
-		adbPath:   ui.NewSignal(""),
-		denied:    ui.NewSignal(false),
-		pairCode:  ui.NewSignal(""),
-		manual:    ui.NewSignal(""),
-		selected:  ui.NewSignal(""),
-		pairing:   ui.NewSignalFunc([]discover.Service{}, servicesEqual),
-		apps:      ui.NewSignalFunc([]protocol.App{}, appsEqual),
-		chosen:    ui.NewSignal(""),
-		openNote:  ui.NewSignal(""),
-		helper:    ui.NewSignal(""),
-		hasStream: ui.NewSignal(false),
-		paired:    ui.NewSignal(false),
-		videoNote: ui.NewSignal(""),
-		engine:    eng,
-		player:    player,
+		ctl:        ctl,
+		phase:      ui.NewSignal("等待扫码"),
+		detail:     ui.NewSignal(""),
+		macName:    ui.NewSignal(""),
+		sessionID:  ui.NewSignal(""),
+		payload:    ui.NewSignal(""),
+		qr:         ui.NewSignal[ui.ImageSource](nil),
+		adbMiss:    ui.NewSignal(false),
+		adbPath:    ui.NewSignal(""),
+		denied:     ui.NewSignal(false),
+		pairCode:   ui.NewSignal(""),
+		manual:     ui.NewSignal(""),
+		selected:   ui.NewSignal(""),
+		pairing:    ui.NewSignalFunc([]discover.Service{}, servicesEqual),
+		apps:       ui.NewSignalFunc([]protocol.App{}, appsEqual),
+		chosen:     ui.NewSignal(""),
+		openNote:   ui.NewSignal(""),
+		helper:     ui.NewSignal(""),
+		hasStream:  ui.NewSignal(false),
+		paired:     ui.NewSignal(false),
+		videoNote:  ui.NewSignal(""),
+		showManual: ui.NewSignal(false),
+		engine:     eng,
+		player:     player,
 	}
 	ctl.refreshGuide()
 	a.apply(ctl.Snapshot())
@@ -101,10 +102,29 @@ func appsEqual(a, b []protocol.App) bool {
 }
 
 var (
-	page  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Padding(16))
-	title = s.Of(s.FontSize(22), s.FontWeight(s.Bold))
-	muted = s.TextColor(s.Palette.TextMuted)
-	warn  = s.TextColor(s.Palette.Danger)
+	page = s.Of(
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Padding(48, 40),
+		s.Align(s.Center),
+		s.Background(s.Palette.Background),
+	)
+	column = s.Of(
+		s.Width(420),
+		s.Gap(20),
+		s.Align(s.Center),
+	)
+	title = s.Of(s.FontSize(28), s.FontWeight(s.Semibold), s.TextAlign(s.Center))
+	muted = s.Of(s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.FontSize(14))
+	note  = s.Of(s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.FontSize(13))
+	flat  = s.Of(
+		s.Background(s.Transparent),
+		s.BorderWidth(0),
+		s.Padding(4, 8),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Transparent)),
+	)
+	quietField = s.Of(s.Width(280), s.Background(s.Transparent), s.BorderWidth(0))
 )
 
 func (a *app) apply(snap Snapshot) {
@@ -159,6 +179,55 @@ func (a *app) openVideoWindow() {
 	mygoNewVideoWindow(a)
 }
 
+func (a *app) heading() string {
+	switch a.phase.Get() {
+	case phaseNeedLocalNet:
+		return "允许本地网络"
+	case phaseWaitCode:
+		return "输入配对码"
+	case phasePairing:
+		return "正在配对"
+	case phaseConnecting, phaseStarting:
+		return "正在连接"
+	case phaseConnected:
+		return "应用"
+	case phaseWaitWireless:
+		return "等待手机"
+	case phaseRepair:
+		return "重新配对"
+	default:
+		return "配对"
+	}
+}
+
+func (a *app) guidance() string {
+	switch a.phase.Get() {
+	case phaseNeedLocalNet:
+		return "Sia 需要本地网络，才能发现同一 Wi-Fi 下的手机。"
+	case phaseWaitCode:
+		return "把手机上显示的 6 位码填在下面。"
+	case phasePairing:
+		return "请保持手机上的配对页开着。"
+	case phaseConnecting, phaseStarting:
+		return "配对完成，正在连接这部手机。"
+	case phaseWaitWireless:
+		return "打开手机上的无线调试后，会自动重连。"
+	case phaseRepair:
+		return "这台 Mac 的配对已失效，请重新扫描。"
+	default:
+		return "用手机上的 Sia 扫描这个码。"
+	}
+}
+
+func (a *app) needsCode() bool {
+	switch a.phase.Get() {
+	case phaseWaitCode, phasePairing, phaseConnecting, phaseStarting, phaseRepair:
+		return true
+	default:
+		return false
+	}
+}
+
 func (a *app) view() {
 	c := ui.Current()
 	a.ctl.onChange = func(snap Snapshot) {
@@ -168,122 +237,120 @@ func (a *app) view() {
 	ui.OnCleanup(func() { a.ctl.Stop() })
 
 	ui.ScrollView().Style(page).Children(func() {
-		ui.Text("Sia").Style(title)
-		ui.Text(a.phase).Style(s.FontSize(16), s.FontWeight(s.Bold))
-		ui.Text(a.detail).Style(muted)
+		ui.Column().Style(column).Children(func() {
+			ui.Text(func() string { return a.heading() }).Style(title)
+			ui.Text(func() string { return a.guidance() }).Style(muted)
 
-		ui.Show(func() bool { return a.adbMiss.Get() }, func() {
-			ui.Text(adb.MissingError{}.Error()).Style(warn)
-		}, func() {
-			ui.Textf("adb：%s", a.adbPath).Style(muted)
-		})
-
-		ui.Show(func() bool { return a.denied.Get() }, func() {
-			ui.Column().Style(s.Gap(6)).Children(func() {
-				ui.Text("本地网络被拒绝。请打开 系统设置 → 隐私与安全性 → 本地网络，允许 Sia。").Style(warn)
-				ui.Button("打开本地网络设置").OnClick(func() {
-					c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
+			ui.Show(func() bool { return a.denied.Get() }, func() {
+				ui.Column().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text("到 系统设置 → 隐私与安全性 → 本地网络，打开 Sia。").Style(note)
+					ui.Button("打开设置").Style(flat).OnClick(func() {
+						c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
+					})
 				})
 			})
-		})
 
-		ui.Show(func() bool {
-			p := a.phase.Get()
-			return p != phaseConnected
-		}, func() {
-			a.pairPane(c)
-		}, func() {
-			a.appsPane()
+			ui.Show(func() bool { return a.phase.Get() != phaseConnected }, func() {
+				a.pairPane()
+			}, func() {
+				a.appsPane()
+			})
 		})
 	})
 }
 
-func (a *app) pairPane(c *ui.Context) {
-	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Text("用 Sia Android 应用扫描此引导码。这不是系统无线调试码。").Style(muted)
-		ui.Show(func() bool { return a.qr.Get() != nil }, func() {
+func (a *app) pairPane() {
+	ui.Column().Style(s.Gap(20), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		ui.Show(func() bool { return a.qr.Get() != nil && !a.needsCode() }, func() {
 			ui.Image(a.qr).Fit(ui.Contain).Style(s.Width(280), s.Height(280))
 		})
-		ui.Textf("Mac：%s", a.macName)
-		ui.Textf("会话号：%s", a.sessionID).Style(s.FontWeight(s.Bold))
-		ui.Text(a.payload).Style(s.FontSize(11), muted)
-
-		ui.Text("扫码后，在手机上打开「使用配对码配对设备」，把 6 位码输入这里。")
-		ui.OneTimeCodeInput(a.pairCode).
-			OnComplete(func(code string) { a.ctl.PairWithCode(code) })
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Button("配对").OnClick(func() { a.ctl.PairWithCode(a.pairCode.Peek()) })
-			ui.Button("跳过扫码，改用配对码").OnClick(func() { a.ctl.SkipScan() })
-			ui.Button("重新生成引导码").OnClick(func() { a.ctl.refreshGuide() })
+		ui.Show(func() bool { return a.sessionID.Get() != "" && !a.needsCode() }, func() {
+			ui.Textf("会话号  %s", a.sessionID).Style(note)
 		})
 
-		ui.Text("当前配对服务").Style(s.FontWeight(s.Bold))
-		ui.Show(func() bool { return len(a.pairing.Get()) == 0 }, func() {
-			ui.Text("尚未看到 _adb-tls-pairing._tcp。请确认同一 Wi-Fi、无线调试已开、已允许当前网络。").Style(muted)
-		}, func() {
-			ui.For(a.pairing, func(svc discover.Service) string { return svc.Name }, func(svc discover.Service) {
-				ui.Button(svc.Name + "  " + svc.Addr()).OnClick(func() {
-					a.selected.Set(svc.Name)
-					a.ctl.SelectPair(svc.Name)
+		ui.Show(func() bool { return a.adbMiss.Get() }, func() {
+			ui.Text("这台 Mac 还没有 adb。安装 Android platform-tools 后即可配对。").Style(note)
+		})
+
+		ui.Show(func() bool { return a.needsCode() }, func() {
+			ui.Column().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				ui.OneTimeCodeInput(a.pairCode).
+					OnComplete(func(code string) { a.ctl.PairWithCode(code) })
+				ui.Button("配对").Style(flat).OnClick(func() { a.ctl.PairWithCode(a.pairCode.Peek()) })
+				ui.Show(func() bool { return len(a.pairing.Get()) > 1 }, func() {
+					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.For(a.pairing, func(svc discover.Service) string { return svc.Name }, func(svc discover.Service) {
+							ui.Button(svc.Name).Style(flat).OnClick(func() {
+								a.selected.Set(svc.Name)
+								a.ctl.SelectPair(svc.Name)
+							})
+						})
+					})
+				})
+				ui.Show(func() bool { return a.showManual.Get() }, func() {
+					ui.TextInput(a.manual).Placeholder("IP:端口").OnSubmit(func() {
+						a.ctl.SetManual(a.manual.Peek())
+					}).Style(quietField)
+				})
+				ui.Button("手动填写地址").Style(flat).OnClick(func() {
+					a.showManual.Set(true)
+					a.ctl.SetManual(a.manual.Peek())
 				})
 			})
 		})
-		ui.Text("mDNS 失败时可手动填写配对地址（最后手段）").Style(muted)
-		ui.TextInput(a.manual).Placeholder("IP:端口").OnSubmit(func() {
-			a.ctl.SetManual(a.manual.Peek())
+
+		ui.Show(func() bool { return !a.needsCode() && a.phase.Get() != phaseNeedLocalNet }, func() {
+			ui.Row().Style(s.Gap(16), s.Justify(s.Center)).Children(func() {
+				ui.Button("已有配对码").Style(flat).OnClick(func() { a.ctl.SkipScan() })
+				ui.Button("重新生成").Style(flat).OnClick(func() { a.ctl.refreshGuide() })
+			})
 		})
-		ui.Button("使用手动地址").OnClick(func() { a.ctl.SetManual(a.manual.Peek()) })
+
 		ui.Show(func() bool { return a.helper.Get() != "" }, func() {
-			ui.Text(a.helper).Style(warn)
+			ui.Text(a.helper).Style(note)
 		})
 		ui.Show(func() bool { return a.openNote.Get() != "" }, func() {
-			ui.Text(a.openNote).Style(muted)
+			ui.Text(a.openNote).Style(note)
 		})
 	})
 }
 
 func (a *app) appsPane() {
-	ui.Column().Style(s.Gap(8), s.Grow(1)).Children(func() {
-		ui.Text("应用列表").Style(s.FontWeight(s.Bold))
+	ui.Column().Style(s.Gap(16), s.Width(s.Fill), s.Grow(1)).Children(func() {
 		ui.Show(func() bool { return a.helper.Get() != "" }, func() {
-			ui.Text(a.helper).Style(warn)
-		}, nil)
+			ui.Text(a.helper).Style(note)
+		})
 		ui.Show(func() bool { return len(a.apps.Get()) == 0 }, func() {
-			ui.Text("会话建立后会请求 LIST_APPS。helper 尚未就绪时列表为空。").Style(muted)
+			ui.Text("连上手机后，这里会列出可以打开的应用。").Style(note)
 		}, func() {
 			ui.List(a.apps, func(app protocol.App) string { return app.Package }, func(app protocol.App, r ui.ListRow) {
-				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(4, 8)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(8, 4)).Children(func() {
 					ui.Text(app.Label).Style(s.Grow(1))
-					ui.Text(app.Package).Style(muted)
-					ui.Show(func() bool { return app.System }, func() {
-						ui.Text("系统").Style(muted)
-					})
+					ui.Text(app.Package).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 				})
 			}).Select(a.chosen).RowLabel(func(app protocol.App) string { return app.Label }).
 				OnActivate(func(app protocol.App) { a.ctl.OpenApp(app.Package) }).
 				Label("应用").Style(s.Grow(1), s.MinHeight(240))
 		})
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Button("打开所选应用").OnClick(func() {
+		ui.Row().Style(s.Gap(16), s.Justify(s.Center)).Children(func() {
+			ui.Button("打开").Style(flat).OnClick(func() {
 				pkg := a.chosen.Peek()
 				if pkg != "" {
 					a.ctl.OpenApp(pkg)
 				}
 			})
-			ui.Button("刷新列表").OnClick(func() { a.ctl.RefreshApps() })
+			ui.Button("刷新").Style(flat).OnClick(func() { a.ctl.RefreshApps() })
 		})
-		ui.Text(a.openNote).Style(muted)
+		ui.Text(a.openNote).Style(note)
 		ui.Show(func() bool { return a.hasStream.Get() }, func() {
-			ui.Text("已收到视频流，画面在独立窗口中硬解显示。")
 			ui.Video(a.player).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(240))
 		})
 	})
 }
 
 func (a *app) videoView() {
-	ui.Column().Style(page).Children(func() {
-		ui.Text("Sia 画面").Style(title)
-		ui.Text(a.videoNote).Style(muted)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
+		ui.Text("画面").Style(title)
 		ui.Video(a.player).Fit(ui.Contain).Style(s.Width(s.Fill), s.Grow(1))
 	})
 }

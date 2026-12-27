@@ -18,9 +18,9 @@ func main() {
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Sia",
-			Width:     720,
-			Height:    780,
-			MinWidth:  520,
+			Width:     640,
+			Height:    760,
+			MinWidth:  480,
 			MinHeight: 560,
 			Content:   ui.View(a.view),
 		})
