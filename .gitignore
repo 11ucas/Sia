@@ -2,3 +2,12 @@ mac/spike/build/
 mac/spike/.mygo/
 mac/build/
 mac/.mygo/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/captures/
+android/.cxx/

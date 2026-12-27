@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sia</string>
+    <string name="camera_permission_rationale">扫描 Mac 上的 Sia 引导码需要相机。拒绝后可以跳过扫码，改用系统配对码。</string>
+</resources>
