@@ -1,0 +1,4 @@
+build/
+sia-helper.jar
+*.token
+tools/__pycache__/
