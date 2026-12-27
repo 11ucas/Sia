@@ -1,0 +1,16 @@
+{
+  "name": "Sia",
+  "identifier": "dev.sia.mac",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "Sia 需要访问本地网络，以发现并连接同一 Wi-Fi 下的 Android 手机，完成无线调试配对和会话传输。",
+      "NSBonjourServices": [
+        "_adb-tls-pairing._tcp",
+        "_adb-tls-connect._tcp"
+      ]
+    }
+  }
+}
