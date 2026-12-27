@@ -25,6 +25,12 @@ func TestUnpairedQRScreen(t *testing.T) {
 		if strings.Contains(text, "SIA1:PAIR") || strings.Contains(text, "WIFI:T:ADB") {
 			t.Fatalf("raw payload leaked into the main view: %q", text)
 		}
+		if strings.Contains(text, "platform-tools") || strings.Contains(text, "安装 Android") {
+			t.Fatalf("unpaired screen still asks to install adb: %q", text)
+		}
+	}
+	if a.adbMiss.Peek() {
+		t.Fatal("bundled adb should be present")
 	}
 	payload := a.payload.Peek()
 	if !strings.HasPrefix(payload, "SIA1:PAIR;") {

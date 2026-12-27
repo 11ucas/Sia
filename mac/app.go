@@ -269,7 +269,7 @@ func (a *app) pairPane() {
 		})
 
 		ui.Show(func() bool { return a.adbMiss.Get() }, func() {
-			ui.Text("这台 Mac 还没有 adb。安装 Android platform-tools 后即可配对。").Style(note)
+			ui.Text("这个应用包不完整，缺少内置的 adb。").Style(note)
 		})
 
 		ui.Show(func() bool { return a.needsCode() }, func() {

@@ -11,43 +11,71 @@ import (
 	"time"
 )
 
-// MissingError is returned when no platform adb binary is found.
+// MissingError is returned when the bundled adb binary is not in the app package.
 type MissingError struct{}
 
 func (MissingError) Error() string {
-	return "未找到 adb。请安装 Android SDK platform-tools，并确保 adb 在 PATH 中，或设置 ANDROID_HOME / ANDROID_SDK_ROOT。"
+	return "这个应用包不完整，缺少内置的 adb。"
 }
 
-// Find locates a platform adb binary.
+// candidateOverride, when non-nil, replaces the default search list. Tests use it.
+var candidateOverride []string
+
+// Find locates the adb binary shipped with the app. It does not look at PATH,
+// ANDROID_HOME, or ANDROID_SDK_ROOT.
 func Find() (string, error) {
-	if p, err := exec.LookPath("adb"); err == nil {
-		return p, nil
-	}
-	var candidates []string
-	for _, env := range []string{"ANDROID_HOME", "ANDROID_SDK_ROOT"} {
-		if root := os.Getenv(env); root != "" {
-			candidates = append(candidates, filepath.Join(root, "platform-tools", "adb"))
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(home, "Library", "Android", "sdk", "platform-tools", "adb"),
-			filepath.Join(home, "Android", "Sdk", "platform-tools", "adb"),
-		)
-	}
-	candidates = append(candidates,
-		"/opt/homebrew/bin/adb",
-		"/usr/local/bin/adb",
-	)
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+	for _, c := range bundledCandidates() {
+		if usable(c) {
+			if abs, err := filepath.Abs(c); err == nil {
+				return abs, nil
+			}
 			return c, nil
 		}
 	}
 	return "", MissingError{}
 }
 
-// Client runs platform adb.
+func bundledCandidates() []string {
+	if candidateOverride != nil {
+		return append([]string(nil), candidateOverride...)
+	}
+	var out []string
+	add := func(parts ...string) {
+		out = append(out, filepath.Join(parts...))
+	}
+	if exe, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		dir := filepath.Dir(exe)
+		add(dir, "adb")
+		add(dir, "..", "Resources", "adb")
+		add(dir, "resources", "adb")
+		add(dir, "resources", "darwin", "adb")
+	}
+	if wd, err := os.Getwd(); err == nil {
+		for d := wd; ; d = filepath.Dir(d) {
+			add(d, "resources", "adb")
+			add(d, "resources", "darwin", "adb")
+			add(d, "resources", "darwin-arm64", "adb")
+			add(d, "resources", "darwin-amd64", "adb")
+			add(d, "mac", "resources", "adb")
+			add(d, "mac", "resources", "darwin", "adb")
+			parent := filepath.Dir(d)
+			if parent == d {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func usable(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
+}
+
+// Client runs the bundled adb.
 type Client struct {
 	Bin string
 }
