@@ -96,6 +96,7 @@ func TestHandshakeListAndOpen(t *testing.T) {
 	if _, err := cli.Handshake(tok); err != nil {
 		t.Fatal(err)
 	}
+	cli.Start(nil)
 	apps, err := cli.ListApps()
 	if err != nil {
 		t.Fatal(err)

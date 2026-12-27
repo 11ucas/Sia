@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"siamac/pair"
+	"siamac/protocol"
 )
 
 func TestUnpairedSnapshotHasSiaGuide(t *testing.T) {
@@ -38,5 +39,38 @@ func TestOpenAppWithoutHelper(t *testing.T) {
 	c.OpenApp("com.android.settings")
 	if !strings.Contains(c.Snapshot().OpenNote, "OPEN_SESSION") {
 		t.Fatalf("%s", c.Snapshot().OpenNote)
+	}
+}
+
+func TestSessionOpenedTearOffAndReorder(t *testing.T) {
+	c := newController()
+	c.sessions = map[uint32]*liveSession{}
+	c.snap.Apps = []protocol.App{
+		{Package: "com.android.settings", Label: "设置"},
+		{Package: "com.android.chrome", Label: "Chrome"},
+	}
+	c.pending = []string{"com.android.settings", "com.android.chrome"}
+	c.handleFrame(protocol.Frame{
+		Type:      protocol.TypeSESSIONOPENED,
+		SessionID: 1,
+		Payload:   protocol.EncodeSessionOpened(protocol.SessionOpened{DisplayID: 2, Width: 800, Height: 1280, DPI: 240}),
+	})
+	c.handleFrame(protocol.Frame{
+		Type:      protocol.TypeSESSIONOPENED,
+		SessionID: 2,
+		Payload:   protocol.EncodeSessionOpened(protocol.SessionOpened{DisplayID: 3, Width: 1280, Height: 800, DPI: 240}),
+	})
+	tabs := c.Snapshot().Tabs
+	if len(tabs) != 2 || tabs[0].Label != "设置" || tabs[1].Label != "Chrome" {
+		t.Fatalf("tabs %+v", tabs)
+	}
+	c.ReorderTabs(0, 2)
+	if c.Snapshot().Tabs[0].SessionID != 2 || c.Snapshot().Tabs[1].SessionID != 1 {
+		t.Fatalf("reorder %+v", c.Snapshot().Tabs)
+	}
+	c.TearOff(1)
+	tabs = c.Snapshot().Tabs
+	if len(tabs) != 2 || !tabs[1].TornOff || tabs[0].TornOff {
+		t.Fatalf("tear off %+v", tabs)
 	}
 }

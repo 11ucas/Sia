@@ -34,6 +34,8 @@ public final class Protocol {
     public static final int TYPE_CLIPBOARD_SET = 0x0E;
     public static final int TYPE_CLIPBOARD_CHANGED = 0x0F;
     public static final int TYPE_CLIPBOARD_GET = 0x10;
+    public static final int TYPE_GET_APP_ICON = 0x11;
+    public static final int TYPE_APP_ICON = 0x12;
     public static final int TYPE_VIDEO_CONFIG = 0x20;
     public static final int TYPE_VIDEO_FRAME = 0x21;
     public static final int TYPE_AUDIO_CONFIG = 0x22;

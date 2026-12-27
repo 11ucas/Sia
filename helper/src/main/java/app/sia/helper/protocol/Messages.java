@@ -113,6 +113,36 @@ public final class Messages {
         return out.toByteArray();
     }
 
+    public static String parseGetAppIcon(byte[] p) throws ProtocolException {
+        if (p.length < 2) {
+            throw new ProtocolException("GET_APP_ICON too short");
+        }
+        int pkgLen = Io.u16(p, 0);
+        if (2 + pkgLen > p.length) {
+            throw new ProtocolException("GET_APP_ICON package truncated");
+        }
+        return Io.utf8(p, 2, pkgLen);
+    }
+
+    public static byte[] getAppIcon(String packageName) {
+        byte[] pkg = Io.utf8(packageName == null ? "" : packageName);
+        byte[] p = new byte[2 + pkg.length];
+        Io.putU16(p, 0, pkg.length);
+        System.arraycopy(pkg, 0, p, 2, pkg.length);
+        return p;
+    }
+
+    public static byte[] appIcon(String packageName, byte[] png) {
+        byte[] pkg = Io.utf8(packageName == null ? "" : packageName);
+        byte[] icon = png == null ? new byte[0] : png;
+        byte[] p = new byte[2 + pkg.length + 4 + icon.length];
+        Io.putU16(p, 0, pkg.length);
+        System.arraycopy(pkg, 0, p, 2, pkg.length);
+        Io.putU32(p, 2 + pkg.length, icon.length);
+        System.arraycopy(icon, 0, p, 6 + pkg.length, icon.length);
+        return p;
+    }
+
     public static List<AppEntry> parseAppList(byte[] p) throws ProtocolException {
         if (p.length < 2) {
             throw new ProtocolException("APP_LIST too short");

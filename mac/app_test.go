@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"siamac/protocol"
 )
 
 func TestUnpairedQRScreen(t *testing.T) {
@@ -39,10 +41,57 @@ func TestUnpairedQRScreen(t *testing.T) {
 	if a.sessionID.Peek() == "" {
 		t.Fatal("missing session id")
 	}
+	if a.qr.Peek() == nil {
+		t.Fatal("missing pairing QR")
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) != 0 {
+		t.Fatalf("static effects %v", got)
+	}
 	if err := tt.Click("已有配对码"); err != nil {
 		t.Fatal(err)
 	}
 	if a.phase.Peek() != phaseWaitCode {
 		t.Fatalf("phase %s after skip scan", a.phase.Peek())
+	}
+}
+
+func TestMatchedTwoPaneLayout(t *testing.T) {
+	a, err := newApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.apps.Set([]protocol.App{
+		{Package: "com.android.settings", Label: "设置", System: true},
+		{Package: "com.android.chrome", Label: "Chrome"},
+	})
+	tt := ui.NewTester(a.matchedView, 1120, 740)
+	if !tt.HasText("应用") {
+		t.Fatalf("missing sidebar: %q", tt.Texts())
+	}
+	if !tt.HasText("设置") || !tt.HasText("Chrome") {
+		t.Fatalf("missing apps: %q", tt.Texts())
+	}
+	if !tt.HasText("从左侧双击应用，在这里打开。") {
+		t.Fatalf("missing empty workspace: %q", tt.Texts())
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) != 0 {
+		t.Fatalf("static effects %v", got)
+	}
+}
+
+func TestTornWindowFitsOrientation(t *testing.T) {
+	w, h := tornWindowSize(800, 1280)
+	if h <= w {
+		t.Fatalf("portrait window %dx%d", w, h)
+	}
+	w, h = tornWindowSize(1280, 800)
+	if w <= h {
+		t.Fatalf("landscape window %dx%d", w, h)
 	}
 }

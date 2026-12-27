@@ -46,6 +46,7 @@ Implemented:
 
 - TLS 1.3 listener, `HELLO` / `HELLO_ACK`, token check
 - `LIST_APPS` / `APP_LIST` (launchable packages, label, system flag)
+- `GET_APP_ICON` / `APP_ICON` (PNG launcher icon for one package)
 - `OPEN_SESSION`: trusted virtual display when the platform allows it, start
   the chosen package on that display, H.264 (HEVC if requested and present)
   Surface encode, `VIDEO_CONFIG` / `VIDEO_FRAME`
@@ -63,6 +64,11 @@ Big-endian, same as the rest of SIA1.
 
 **APP_LIST:** `u16 count`, then for each app `u16 pkg_len`, pkg, `u16 label_len`,
 label, `u8 flags` (bit0 = system app).
+
+**GET_APP_ICON:** `u16 pkg_len`, pkg.
+
+**APP_ICON:** `u16 pkg_len`, pkg, `u32 png_len`, png. `png_len` is 0 when the
+icon cannot be read.
 
 **SESSION_OPENED:** `u32 display_id`, `u16 width`, `u16 height`, `u16 dpi`.
 `session_id` is in the frame header.

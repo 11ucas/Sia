@@ -48,6 +48,21 @@ public final class HostSelfTest {
             throw new AssertionError("APP_LIST roundtrip");
         }
 
+        byte[] iconReq = Messages.getAppIcon("com.android.settings");
+        if (!"com.android.settings".equals(Messages.parseGetAppIcon(iconReq))) {
+            throw new AssertionError("GET_APP_ICON roundtrip");
+        }
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47};
+        byte[] icon = Messages.appIcon("com.android.settings", png);
+        int pkgLen = ((icon[0] & 0xff) << 8) | (icon[1] & 0xff);
+        int pngLen = ((icon[2 + pkgLen] & 0xff) << 24)
+                | ((icon[3 + pkgLen] & 0xff) << 16)
+                | ((icon[4 + pkgLen] & 0xff) << 8)
+                | (icon[5 + pkgLen] & 0xff);
+        if (pkgLen != "com.android.settings".length() || pngLen != png.length || icon[6 + pkgLen] != (byte) 0x89) {
+            throw new AssertionError("APP_ICON layout");
+        }
+
         byte[] sps = new byte[] {0, 0, 0, 1, 0x67, 0x42};
         byte[] video = Messages.videoConfig(1, 800, 480, 240, 0, 8_000_000, sps);
         int configLen = ((video[12] & 0xff) << 8) | (video[13] & 0xff);

@@ -1,7 +1,10 @@
 # Sia Mac client
 
-macOS 13+ MyGo client. First launch shows a Sia pairing guide QR
+macOS 13+ MyGo client. First launch shows the Sia logo and a pairing guide QR
 (`SIA1:PAIR;…`), not the system `WIFI:T:ADB` wireless-debugging code.
+After the phone is connected, the window is a two-pane layout: app icons
+on the left, tabs on the right. Double-click an app to open a tab. Drag a
+tab out of the window to keep that app in its own window.
 After the phone shows a 6-digit pairing code, enter it here. Pairing,
 connect, push, and shell use the `adb` binary shipped inside `Sia.app`.
 The user does not need to install platform-tools or set `PATH`,

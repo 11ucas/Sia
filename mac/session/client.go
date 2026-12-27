@@ -18,6 +18,23 @@ type Client struct {
 	conn net.Conn
 	mu   sync.Mutex
 	seq  uint32
+
+	rpcMu   sync.Mutex
+	waitMu  sync.Mutex
+	waiter  *waiter
+	handler func(protocol.Frame)
+	closed  chan struct{}
+	once    sync.Once
+}
+
+type waiter struct {
+	want byte
+	ch   chan rpcResult
+}
+
+type rpcResult struct {
+	frame protocol.Frame
+	err   error
 }
 
 // Dial connects to host:port over TLS 1.3 and pins the helper certificate.
@@ -50,13 +67,14 @@ func Dial(addr, certSHA256 string, timeout time.Duration) (*Client, error) {
 		raw.Close()
 		return nil, err
 	}
-	return &Client{conn: c}, nil
+	return &Client{conn: c, closed: make(chan struct{})}, nil
 }
 
 func (c *Client) Close() error {
 	if c == nil || c.conn == nil {
 		return nil
 	}
+	c.once.Do(func() { close(c.closed) })
 	return c.conn.Close()
 }
 
@@ -77,7 +95,7 @@ func (c *Client) recv() (protocol.Frame, error) {
 	return protocol.ReadFrame(c.conn)
 }
 
-// Handshake sends HELLO and waits for HELLO_ACK.
+// Handshake sends HELLO and waits for HELLO_ACK. Call Start afterwards.
 func (c *Client) Handshake(token [32]byte) (protocol.HelloAck, error) {
 	hello := protocol.Hello{
 		ProtocolMin: 1, ProtocolMax: 1, Token: token,
@@ -102,34 +120,126 @@ func (c *Client) Handshake(token [32]byte) (protocol.HelloAck, error) {
 	}
 }
 
-// ListApps sends LIST_APPS and waits for APP_LIST.
-func (c *Client) ListApps() ([]protocol.App, error) {
-	if err := c.send(protocol.TypeLISTAPPS, 0, nil); err != nil {
-		return nil, err
-	}
-	_ = c.conn.SetDeadline(time.Now().Add(10 * time.Second))
-	defer c.conn.SetDeadline(time.Time{})
+// Start begins the read loop. Control replies complete ListApps / GetAppIcon;
+// every other frame goes to handler.
+func (c *Client) Start(handler func(protocol.Frame)) {
+	c.handler = handler
+	go c.readLoop()
+}
+
+func (c *Client) readLoop() {
 	for {
 		f, err := c.recv()
 		if err != nil {
-			return nil, err
+			c.failWaiter(err)
+			if c.handler != nil {
+				c.handler(protocol.Frame{Type: protocol.TypeGOODBYE})
+			}
+			return
 		}
-		switch f.Type {
-		case protocol.TypeAPPLIST:
-			return protocol.DecodeAppList(f.Payload)
-		case protocol.TypeERROR:
-			return nil, fmt.Errorf("helper rejected LIST_APPS")
+		if c.deliverWaiter(f) {
+			continue
+		}
+		if c.handler != nil {
+			c.handler(f)
 		}
 	}
 }
 
-// OpenSession sends OPEN_SESSION. The helper may not be available yet; the
-// caller treats a send as the stub succeeding at the protocol layer.
+func (c *Client) deliverWaiter(f protocol.Frame) bool {
+	c.waitMu.Lock()
+	w := c.waiter
+	c.waitMu.Unlock()
+	if w == nil {
+		return false
+	}
+	if f.Type != w.want && f.Type != protocol.TypeERROR {
+		return false
+	}
+	c.waitMu.Lock()
+	if c.waiter == w {
+		c.waiter = nil
+	}
+	c.waitMu.Unlock()
+	w.ch <- rpcResult{frame: f}
+	return true
+}
+
+func (c *Client) failWaiter(err error) {
+	c.waitMu.Lock()
+	w := c.waiter
+	c.waiter = nil
+	c.waitMu.Unlock()
+	if w != nil {
+		w.ch <- rpcResult{err: err}
+	}
+}
+
+func (c *Client) call(typ byte, payload []byte, want byte) (protocol.Frame, error) {
+	c.rpcMu.Lock()
+	defer c.rpcMu.Unlock()
+	ch := make(chan rpcResult, 1)
+	c.waitMu.Lock()
+	c.waiter = &waiter{want: want, ch: ch}
+	c.waitMu.Unlock()
+	if err := c.send(typ, 0, payload); err != nil {
+		c.waitMu.Lock()
+		c.waiter = nil
+		c.waitMu.Unlock()
+		return protocol.Frame{}, err
+	}
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			return protocol.Frame{}, r.err
+		}
+		if r.frame.Type == protocol.TypeERROR {
+			return protocol.Frame{}, fmt.Errorf("helper rejected request")
+		}
+		return r.frame, nil
+	case <-time.After(10 * time.Second):
+		c.waitMu.Lock()
+		c.waiter = nil
+		c.waitMu.Unlock()
+		return protocol.Frame{}, fmt.Errorf("helper request timed out")
+	case <-c.closed:
+		return protocol.Frame{}, fmt.Errorf("session closed")
+	}
+}
+
+// ListApps sends LIST_APPS and waits for APP_LIST.
+func (c *Client) ListApps() ([]protocol.App, error) {
+	f, err := c.call(protocol.TypeLISTAPPS, nil, protocol.TypeAPPLIST)
+	if err != nil {
+		return nil, err
+	}
+	return protocol.DecodeAppList(f.Payload)
+}
+
+// GetAppIcon asks for one launcher PNG.
+func (c *Client) GetAppIcon(pkg string) ([]byte, error) {
+	f, err := c.call(protocol.TypeGETAPPICON, protocol.EncodeGetAppIcon(pkg), protocol.TypeAPPICON)
+	if err != nil {
+		return nil, err
+	}
+	icon, err := protocol.DecodeAppIcon(f.Payload)
+	if err != nil {
+		return nil, err
+	}
+	return icon.PNG, nil
+}
+
+// OpenSession sends OPEN_SESSION. SESSION_OPENED arrives on the read loop.
 func (c *Client) OpenSession(pkg string) error {
 	return c.send(protocol.TypeOPENSESSION, 0, protocol.EncodeOpenSession(protocol.DefaultOpenSession(pkg)))
 }
 
-// ReadFrame reads the next session frame, used for video.
+// CloseSession asks the helper to tear down one virtual display.
+func (c *Client) CloseSession(id uint32) error {
+	return c.send(protocol.TypeCLOSESESSION, id, nil)
+}
+
+// ReadFrame reads the next session frame. Prefer Start after Handshake.
 func (c *Client) ReadFrame() (protocol.Frame, error) {
 	return c.recv()
 }

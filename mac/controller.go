@@ -51,6 +51,19 @@ type Snapshot struct {
 	HelperNote     string
 	OpenNote       string
 	HasStream      bool
+	Tabs           []Tab
+	FocusPackage   string
+}
+
+// Tab is one opened app session shown in the main window or a torn-off window.
+type Tab struct {
+	SessionID uint32
+	Package   string
+	Label     string
+	Width     int
+	Height    int
+	Rotation  byte
+	TornOff   bool
 }
 
 type controller struct {
@@ -65,9 +78,16 @@ type controller struct {
 	phoneIP  string
 	onChange func(Snapshot)
 	cancel   context.CancelFunc
-	videoCfg []byte
-	videoAU  [][]byte
-	codec    byte
+	pending  []string
+	sessions map[uint32]*liveSession
+	order    []uint32
+}
+
+type liveSession struct {
+	tab    Tab
+	cfg    []byte
+	codec  byte
+	frames [][]byte
 }
 
 func newController() *controller {
@@ -88,13 +108,22 @@ func newController() *controller {
 func (c *controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.snap
+	return copySnapshot(c.snap)
+}
+
+func copySnapshot(s Snapshot) Snapshot {
+	s.Pairing = append([]discover.Service(nil), s.Pairing...)
+	s.Connect = append([]discover.Service(nil), s.Connect...)
+	s.Apps = append([]protocol.App(nil), s.Apps...)
+	s.Tabs = append([]Tab(nil), s.Tabs...)
+	s.QRPNG = append([]byte(nil), s.QRPNG...)
+	return s
 }
 
 func (c *controller) set(fn func(*Snapshot)) {
 	c.mu.Lock()
 	fn(&c.snap)
-	snap := c.snap
+	snap := copySnapshot(c.snap)
 	cb := c.onChange
 	c.mu.Unlock()
 	if cb != nil {
@@ -421,6 +450,7 @@ func (c *controller) startSession() {
 			})
 			return
 		}
+		cli.Start(c.handleFrame)
 		apps, err := cli.ListApps()
 		if err != nil {
 			_ = cli.Close()
@@ -432,63 +462,196 @@ func (c *controller) startSession() {
 		}
 		c.mu.Lock()
 		c.session = cli
+		c.sessions = map[uint32]*liveSession{}
+		c.order = nil
+		c.pending = nil
 		c.mu.Unlock()
 		c.set(func(s *Snapshot) {
 			s.Phase = phaseConnected
 			s.Apps = apps
-			s.Detail = "已连接。选择一个应用即可打开。"
+			s.Detail = "已连接。双击一个应用即可打开。"
 			s.HelperNote = ""
+			s.Tabs = nil
 		})
-		go c.readSession(cli)
+		go c.fetchIcons(cli, apps)
 	}()
 }
 
-func (c *controller) readSession(cli *session.Client) {
-	for {
-		f, err := cli.ReadFrame()
-		if err != nil {
-			return
+func (c *controller) fetchIcons(cli *session.Client, apps []protocol.App) {
+	for i, app := range apps {
+		png, err := cli.GetAppIcon(app.Package)
+		if err != nil || len(png) == 0 {
+			continue
 		}
-		switch f.Type {
-		case protocol.TypeVIDEOCONFIG:
-			cfg, err := protocol.DecodeVideoConfig(f.Payload)
-			if err != nil {
-				continue
-			}
-			c.mu.Lock()
-			c.videoCfg = cfg.Config
-			c.codec = cfg.Codec
-			c.mu.Unlock()
-			c.set(func(s *Snapshot) { s.HasStream = true })
-		case protocol.TypeVIDEOFRAME:
-			fr, err := protocol.DecodeVideoFrame(f.Payload)
-			if err != nil {
-				continue
-			}
-			c.mu.Lock()
-			c.videoAU = append(c.videoAU, fr.NAL)
-			if len(c.videoAU) > 4 {
-				c.videoAU = c.videoAU[len(c.videoAU)-4:]
-			}
-			c.mu.Unlock()
-			c.set(func(s *Snapshot) { s.HasStream = true })
-		}
+		apps[i].IconPNG = png
+		copied := append([]protocol.App(nil), apps...)
+		c.set(func(s *Snapshot) { s.Apps = copied })
 	}
 }
 
-func (c *controller) TakeVideo() (cfg []byte, codec byte, frames [][]byte) {
+func (c *controller) handleFrame(f protocol.Frame) {
+	switch f.Type {
+	case protocol.TypeGOODBYE:
+		return
+	case protocol.TypeSESSIONOPENED:
+		opened, err := protocol.DecodeSessionOpened(f.Payload)
+		if err != nil {
+			return
+		}
+		c.mu.Lock()
+		pkg := ""
+		if len(c.pending) > 0 {
+			pkg = c.pending[0]
+			c.pending = c.pending[1:]
+		}
+		label := pkg
+		for _, app := range c.snap.Apps {
+			if app.Package == pkg {
+				label = app.Label
+				break
+			}
+		}
+		if c.sessions == nil {
+			c.sessions = map[uint32]*liveSession{}
+		}
+		c.sessions[f.SessionID] = &liveSession{tab: Tab{
+			SessionID: f.SessionID,
+			Package:   pkg,
+			Label:     label,
+			Width:     int(opened.Width),
+			Height:    int(opened.Height),
+		}}
+		c.order = append(c.order, f.SessionID)
+		tabs := c.tabListLocked()
+		c.mu.Unlock()
+		c.set(func(s *Snapshot) {
+			s.Tabs = tabs
+			s.FocusPackage = pkg
+			s.OpenNote = ""
+			s.HasStream = true
+		})
+	case protocol.TypeSESSIONCLOSED:
+		c.mu.Lock()
+		delete(c.sessions, f.SessionID)
+		c.order = removeID(c.order, f.SessionID)
+		tabs := c.tabListLocked()
+		c.mu.Unlock()
+		c.set(func(s *Snapshot) { s.Tabs = tabs })
+	case protocol.TypeVIDEOCONFIG:
+		cfg, err := protocol.DecodeVideoConfig(f.Payload)
+		if err != nil {
+			return
+		}
+		c.mu.Lock()
+		sess := c.sessions[f.SessionID]
+		if sess != nil {
+			sess.cfg = append([]byte(nil), cfg.Config...)
+			sess.codec = cfg.Codec
+			if cfg.Width > 0 {
+				sess.tab.Width = int(cfg.Width)
+			}
+			if cfg.Height > 0 {
+				sess.tab.Height = int(cfg.Height)
+			}
+			sess.tab.Rotation = cfg.Rotation
+		}
+		tabs := c.tabListLocked()
+		c.mu.Unlock()
+		c.set(func(s *Snapshot) {
+			s.HasStream = true
+			s.Tabs = tabs
+		})
+	case protocol.TypeVIDEOFRAME:
+		if f.Flags&protocol.FlagEnd != 0 {
+			return
+		}
+		fr, err := protocol.DecodeVideoFrame(f.Payload)
+		if err != nil {
+			return
+		}
+		c.mu.Lock()
+		sess := c.sessions[f.SessionID]
+		if sess != nil {
+			sess.frames = append(sess.frames, fr.NAL)
+			if len(sess.frames) > 4 {
+				sess.frames = sess.frames[len(sess.frames)-4:]
+			}
+		}
+		c.mu.Unlock()
+		c.set(func(s *Snapshot) { s.HasStream = true })
+	case protocol.TypeDISPLAYEVENT:
+		ev, err := protocol.DecodeDisplayEvent(f.Payload)
+		if err != nil {
+			return
+		}
+		c.mu.Lock()
+		sess := c.sessions[f.SessionID]
+		if sess != nil {
+			if ev.Width > 0 {
+				sess.tab.Width = int(ev.Width)
+			}
+			if ev.Height > 0 {
+				sess.tab.Height = int(ev.Height)
+			}
+			sess.tab.Rotation = ev.Rotation
+		}
+		tabs := c.tabListLocked()
+		c.mu.Unlock()
+		c.set(func(s *Snapshot) { s.Tabs = tabs })
+	case protocol.TypeERROR:
+		c.set(func(s *Snapshot) { s.OpenNote = "helper 返回错误" })
+	}
+}
+
+func (c *controller) tabListLocked() []Tab {
+	out := make([]Tab, 0, len(c.order))
+	for _, id := range c.order {
+		if sess := c.sessions[id]; sess != nil {
+			out = append(out, sess.tab)
+		}
+	}
+	return out
+}
+
+func removeID(ids []uint32, id uint32) []uint32 {
+	out := ids[:0]
+	for _, v := range ids {
+		if v != id {
+			out = append(out, v)
+		}
+	}
+	return append([]uint32(nil), out...)
+}
+
+func (c *controller) TakeVideo(sessionID uint32) (cfg []byte, codec byte, frames [][]byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	cfg = append([]byte(nil), c.videoCfg...)
-	codec = c.codec
-	frames = c.videoAU
-	c.videoAU = nil
+	sess := c.sessions[sessionID]
+	if sess == nil {
+		return nil, 0, nil
+	}
+	cfg = append([]byte(nil), sess.cfg...)
+	codec = sess.codec
+	frames = sess.frames
+	sess.frames = nil
+	sess.cfg = nil
 	return cfg, codec, frames
 }
 
 func (c *controller) OpenApp(pkg string) {
 	c.mu.Lock()
 	cli := c.session
+	for _, sess := range c.sessions {
+		if sess.tab.Package == pkg {
+			c.mu.Unlock()
+			c.set(func(s *Snapshot) {
+				s.FocusPackage = pkg
+				s.OpenNote = ""
+			})
+			return
+		}
+	}
+	n := len(c.sessions) + len(c.pending)
 	c.mu.Unlock()
 	if cli == nil {
 		c.set(func(s *Snapshot) {
@@ -496,13 +659,85 @@ func (c *controller) OpenApp(pkg string) {
 		})
 		return
 	}
+	if n >= protocol.MaxSessions {
+		c.set(func(s *Snapshot) { s.OpenNote = "最多同时打开 4 个应用。" })
+		return
+	}
+	c.mu.Lock()
+	c.pending = append(c.pending, pkg)
+	c.mu.Unlock()
 	if err := cli.OpenSession(pkg); err != nil {
 		c.set(func(s *Snapshot) { s.OpenNote = "OPEN_SESSION 失败：" + err.Error() })
 		return
 	}
 	c.set(func(s *Snapshot) {
-		s.OpenNote = "已发送 OPEN_SESSION：" + pkg
+		s.OpenNote = ""
+		s.FocusPackage = pkg
 	})
+}
+
+func (c *controller) CloseTab(sessionID uint32) {
+	c.mu.Lock()
+	cli := c.session
+	delete(c.sessions, sessionID)
+	c.order = removeID(c.order, sessionID)
+	tabs := c.tabListLocked()
+	c.mu.Unlock()
+	if cli != nil {
+		_ = cli.CloseSession(sessionID)
+	}
+	c.set(func(s *Snapshot) { s.Tabs = tabs })
+}
+
+func (c *controller) TearOff(sessionID uint32) {
+	c.mu.Lock()
+	if sess := c.sessions[sessionID]; sess != nil {
+		sess.tab.TornOff = true
+	}
+	tabs := c.tabListLocked()
+	c.mu.Unlock()
+	c.set(func(s *Snapshot) { s.Tabs = tabs })
+}
+
+func (c *controller) FocusPackage(pkg string) {
+	c.set(func(s *Snapshot) { s.FocusPackage = pkg })
+}
+
+func (c *controller) ReorderTabs(from, to int) {
+	c.mu.Lock()
+	docked := make([]uint32, 0, len(c.order))
+	torn := make([]uint32, 0)
+	for _, id := range c.order {
+		sess := c.sessions[id]
+		if sess == nil {
+			continue
+		}
+		if sess.tab.TornOff {
+			torn = append(torn, id)
+		} else {
+			docked = append(docked, id)
+		}
+	}
+	if from < 0 || from >= len(docked) {
+		c.mu.Unlock()
+		return
+	}
+	id := docked[from]
+	docked = append(docked[:from], docked[from+1:]...)
+	if to > from {
+		to--
+	}
+	if to < 0 {
+		to = 0
+	}
+	if to > len(docked) {
+		to = len(docked)
+	}
+	docked = append(docked[:to], append([]uint32{id}, docked[to:]...)...)
+	c.order = append(docked, torn...)
+	tabs := c.tabListLocked()
+	c.mu.Unlock()
+	c.set(func(s *Snapshot) { s.Tabs = tabs })
 }
 
 func (c *controller) RefreshApps() {
@@ -519,4 +754,5 @@ func (c *controller) RefreshApps() {
 		return
 	}
 	c.set(func(s *Snapshot) { s.Apps = apps })
+	go c.fetchIcons(cli, apps)
 }

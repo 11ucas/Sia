@@ -19,6 +19,7 @@ type App struct {
 	Package string
 	Label   string
 	System  bool
+	IconPNG []byte
 }
 
 // Hello is the client's first session message.
@@ -276,6 +277,142 @@ func EncodeVideoFrame(f VideoFrame) []byte {
 	binary.BigEndian.PutUint64(buf[0:8], f.PTSus)
 	copy(buf[8:], f.NAL)
 	return buf
+}
+
+const MaxSessions = 4
+
+// SessionOpened is SESSION_OPENED. Session id is in the frame header.
+type SessionOpened struct {
+	DisplayID     uint32
+	Width, Height uint16
+	DPI           uint16
+}
+
+func DecodeSessionOpened(p []byte) (SessionOpened, error) {
+	if len(p) < 10 {
+		return SessionOpened{}, fmt.Errorf("SESSION_OPENED too short")
+	}
+	return SessionOpened{
+		DisplayID: binary.BigEndian.Uint32(p[0:4]),
+		Width:     binary.BigEndian.Uint16(p[4:6]),
+		Height:    binary.BigEndian.Uint16(p[6:8]),
+		DPI:       binary.BigEndian.Uint16(p[8:10]),
+	}, nil
+}
+
+func EncodeSessionOpened(s SessionOpened) []byte {
+	buf := make([]byte, 10)
+	binary.BigEndian.PutUint32(buf[0:4], s.DisplayID)
+	binary.BigEndian.PutUint16(buf[4:6], s.Width)
+	binary.BigEndian.PutUint16(buf[6:8], s.Height)
+	binary.BigEndian.PutUint16(buf[8:10], s.DPI)
+	return buf
+}
+
+// SessionClosed is SESSION_CLOSED.
+type SessionClosed struct {
+	Reason  byte
+	Message string
+}
+
+func DecodeSessionClosed(p []byte) (SessionClosed, error) {
+	if len(p) < 3 {
+		return SessionClosed{}, fmt.Errorf("SESSION_CLOSED too short")
+	}
+	msg, _, err := readLenString(p, 1)
+	if err != nil {
+		return SessionClosed{}, err
+	}
+	return SessionClosed{Reason: p[0], Message: msg}, nil
+}
+
+// DisplayEvent is DISPLAY_EVENT.
+type DisplayEvent struct {
+	Reason        byte
+	Rotation      byte
+	Width, Height uint16
+	DPI           uint16
+	Message       string
+}
+
+func DecodeDisplayEvent(p []byte) (DisplayEvent, error) {
+	if len(p) < 10 {
+		return DisplayEvent{}, fmt.Errorf("DISPLAY_EVENT too short")
+	}
+	msg, _, err := readLenString(p, 8)
+	if err != nil {
+		return DisplayEvent{}, err
+	}
+	return DisplayEvent{
+		Reason:   p[0],
+		Rotation: p[1],
+		Width:    binary.BigEndian.Uint16(p[2:4]),
+		Height:   binary.BigEndian.Uint16(p[4:6]),
+		DPI:      binary.BigEndian.Uint16(p[6:8]),
+		Message:  msg,
+	}, nil
+}
+
+func EncodeDisplayEvent(e DisplayEvent) []byte {
+	msg := []byte(e.Message)
+	buf := make([]byte, 10+len(msg))
+	buf[0] = e.Reason
+	buf[1] = e.Rotation
+	binary.BigEndian.PutUint16(buf[2:4], e.Width)
+	binary.BigEndian.PutUint16(buf[4:6], e.Height)
+	binary.BigEndian.PutUint16(buf[6:8], e.DPI)
+	binary.BigEndian.PutUint16(buf[8:10], uint16(len(msg)))
+	copy(buf[10:], msg)
+	return buf
+}
+
+const DisplayRotation = 1
+
+// EncodeGetAppIcon writes GET_APP_ICON: u16 pkg_len, pkg.
+func EncodeGetAppIcon(pkg string) []byte {
+	b := []byte(pkg)
+	buf := make([]byte, 2+len(b))
+	binary.BigEndian.PutUint16(buf[0:2], uint16(len(b)))
+	copy(buf[2:], b)
+	return buf
+}
+
+func DecodeGetAppIcon(p []byte) (string, error) {
+	pkg, _, err := readLenString(p, 0)
+	return pkg, err
+}
+
+// AppIcon is APP_ICON: u16 pkg_len, pkg, u32 png_len, png.
+type AppIcon struct {
+	Package string
+	PNG     []byte
+}
+
+func EncodeAppIcon(icon AppIcon) []byte {
+	pkg := []byte(icon.Package)
+	buf := make([]byte, 2+len(pkg)+4+len(icon.PNG))
+	binary.BigEndian.PutUint16(buf[0:2], uint16(len(pkg)))
+	copy(buf[2:], pkg)
+	off := 2 + len(pkg)
+	binary.BigEndian.PutUint32(buf[off:off+4], uint32(len(icon.PNG)))
+	copy(buf[off+4:], icon.PNG)
+	return buf
+}
+
+func DecodeAppIcon(p []byte) (AppIcon, error) {
+	pkg, off, err := readLenString(p, 0)
+	if err != nil {
+		return AppIcon{}, err
+	}
+	if off+4 > len(p) {
+		return AppIcon{}, fmt.Errorf("APP_ICON truncated")
+	}
+	n := int(binary.BigEndian.Uint32(p[off : off+4]))
+	off += 4
+	if n < 0 || off+n > len(p) {
+		return AppIcon{}, fmt.Errorf("APP_ICON png truncated")
+	}
+	return AppIcon{Package: pkg, PNG: append([]byte(nil), p[off:off+n]...)}, nil
 }
 
 func readLenString(p []byte, off int) (string, int, error) {
