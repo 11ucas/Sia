@@ -33,8 +33,11 @@ const (
 	TypeSESSIONOPENED   byte = 0x0A
 	TypeCLOSESESSION    byte = 0x0B
 	TypeSESSIONCLOSED   byte = 0x0C
+	TypeGETAPPICON      byte = 0x11
+	TypeAPPICON         byte = 0x12
 	TypeVIDEOCONFIG     byte = 0x20
 	TypeVIDEOFRAME      byte = 0x21
+	TypeDISPLAYEVENT    byte = 0x2E
 )
 
 // Frame is one length-prefixed SIA1 message.

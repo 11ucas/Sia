@@ -4,10 +4,15 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 
 import app.sia.helper.FakeContext;
+import app.sia.helper.Ln;
 import app.sia.helper.protocol.Messages;
 
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -67,6 +72,31 @@ public final class AppCatalog {
             }
         }
         return FakeContext.get().getPackageManager();
+    }
+
+    public static byte[] iconPng(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return new byte[0];
+        }
+        PackageManager pm = waitForPackageManager();
+        if (pm == null) {
+            return new byte[0];
+        }
+        try {
+            Drawable drawable = pm.getApplicationIcon(packageName);
+            int size = 96;
+            Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            drawable.setBounds(0, 0, size, size);
+            drawable.draw(canvas);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            bitmap.recycle();
+            return out.toByteArray();
+        } catch (Throwable t) {
+            Ln.w("icon " + packageName + " failed: " + t.getMessage());
+            return new byte[0];
+        }
     }
 
     public static Intent launchIntent(String packageName) {

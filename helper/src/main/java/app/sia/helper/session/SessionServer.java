@@ -269,6 +269,15 @@ public final class SessionServer {
                         send(Protocol.TYPE_ERROR, 0, 0, Messages.error(Protocol.ERR_INTERNAL, String.valueOf(t.getMessage())));
                     }
                     break;
+                case Protocol.TYPE_GET_APP_ICON:
+                    try {
+                        String pkg = Messages.parseGetAppIcon(frame.payload);
+                        send(Protocol.TYPE_APP_ICON, 0, 0, Messages.appIcon(pkg, AppCatalog.iconPng(pkg)));
+                    } catch (Throwable t) {
+                        Ln.w("GET_APP_ICON failed: " + t.getMessage());
+                        send(Protocol.TYPE_ERROR, 0, 0, Messages.error(Protocol.ERR_INTERNAL, String.valueOf(t.getMessage())));
+                    }
+                    break;
                 case Protocol.TYPE_OPEN_SESSION:
                     openSession(frame);
                     break;

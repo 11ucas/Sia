@@ -16,13 +16,15 @@ func main() {
 		log.Fatal(err)
 	}
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Sia",
-			Width:     640,
-			Height:    760,
-			MinWidth:  480,
-			MinHeight: 560,
-			Content:   ui.View(a.view),
+		a.mainWin = mygo.NewWindow(mygo.WindowOptions{
+			Title:          "Sia",
+			Width:          640,
+			Height:         760,
+			MinWidth:       480,
+			MinHeight:      560,
+			TitleBarStyle:  mygo.TitleBarHiddenInset,
+			TitleBarHeight: 36,
+			Content:        ui.View(a.view),
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
